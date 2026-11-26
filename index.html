@@ -1126,7 +1126,7 @@
             <span class="muted tiny" style="display:block;margin-top:4px">With more than two players, Evil wins when living Evil equals or outnumbers everyone else, and Good wins when only Good remains. Turn this off for custom games that should continue past those side-win points.</span>
           </span>
         </label>
-        <div class="muted tiny" style="margin-top:4px"><strong>Always active:</strong> two-player games end immediately. Good beats Neutral, Neutral beats Evil, and Evil beats Good. A Neutral with a vote-out win condition must complete that condition instead. Role-specific victories, including Undercover, take priority.</div>
+        <div class="muted tiny" style="margin-top:4px"><strong>Always active:</strong> two-player games end immediately. Good beats Neutral, Neutral beats Evil, and Evil beats Good, with one exception: if the last three players were two Good and one Neutral, Neutral wins by outlasting either Good player. Vote-out win conditions must be completed instead. Role-specific victories, including Undercover, take priority.</div>
       </div>
 
       <div class="divider"></div>
@@ -1293,7 +1293,7 @@
       <div class="divider"></div>
 
       <div class="notice">
-        <strong>Win logic:</strong> Role-specific win conditions are checked first. With more than two players, <strong>Automatic side wins</strong> checks Good victory when only Good remains and Evil victory when Evil equals or outnumbers all other players. Neutrals compete for the whole game and can keep a no-Evil game running. At two players, Good beats Neutral, Neutral beats Evil, and Evil beats Good, regardless of that setting. Eligible Neutrals remaining together share the whole-game victory.
+        <strong>Win logic:</strong> Role-specific win conditions are checked first. With more than two players, <strong>Automatic side wins</strong> checks Good victory when only Good remains and Evil victory when Evil equals or outnumbers all other players. Neutrals compete for the whole game and can keep a no-Evil game running. At two players, the results above apply regardless of that setting. From two Good and one Neutral, eliminate Neutral for a Good win or eliminate either Good for a Neutral win. Eligible Neutrals remaining together share the whole-game victory.
       </div>
 
       <div class="row" style="justify-content:flex-end;margin-top:14px">
@@ -1427,7 +1427,7 @@
   <script src="narrator.js?v=20261113-presets"></script>
   <script src="online-reactions.js?v=20261021-expansion"></script>
   <script src="roles.js?v=20261117-forger-verifier"></script>
-  <script src="customisation.js?v=20261118-neutral-wins"></script>
+  <script src="customisation.js?v=20261126-final-three"></script>
   <script>
     // ---- State ---------------------------------------------------------------
     const state = {
@@ -1441,6 +1441,7 @@
       handoffIndex: 0,
       handoffRevealed: false,
       round: 1,
+      finalThreePlayers: null,
       day: {secondBallot: false, votes: {}, tiedCandidates: []},
       night: {queue: [], index: 0, choices: {}, resolving: false, seerReveal: null, handoffReady: false, reactiveEncounter: null},
       logs: [],
@@ -1522,6 +1523,7 @@
       if (!player) return;
       if (!alive && !judgeVerdict && isJudge(player)) return;
       if(!alive && player.alive && state.phase==='night' && survivePassiveAttack(player))return;
+      if (player.alive !== !!alive) rememberFinalThreePlayers();
       if (state.phase === 'night' && player.alive !== !!alive) {
         if(!alive){player.lastDeathAbility=nightActionFor(player);player.lastDeathRound=state.round;}
         (state.night.signalLifeEvents ||= []).push({playerId:player.id, alive:!!alive,orientation:roleOf(player)?.orientation});
@@ -1529,6 +1531,7 @@
       player.alive = !!alive;
       player.spectatorRolesUnlocked = false;
       player.deadSinceRound = player.alive ? null : (player.deadSinceRound ?? state.round);
+      rememberFinalThreePlayers();
     }
 
     function canSeeDeadSpectatorRoles(player) {
@@ -2364,6 +2367,8 @@
       const parsed = structuredClone(snapshot);
       state.roles = Array.isArray(parsed.roles) ? parsed.roles : state.roles;
       state.players = Array.isArray(parsed.players) ? parsed.players : state.players;
+      state.finalThreePlayers = Array.isArray(parsed.finalThreePlayers) ? parsed.finalThreePlayers : null;
+      rememberFinalThreePlayers();
       state.mode = parsed.mode || state.mode;
       state.phase = parsed.phase || 'setup';
       state.handoffIndex = Number.isInteger(parsed.handoffIndex) ? parsed.handoffIndex : 0;
@@ -2400,6 +2405,7 @@
     function serializeAuthoritativeState() {
       return JSON.parse(JSON.stringify({
         roles: state.roles, players: state.players, mode: state.mode, phase: state.phase,
+        finalThreePlayers: state.finalThreePlayers || null,
         handoffIndex: state.handoffIndex, handoffRevealed: state.handoffRevealed, round: state.round,
         day: state.day, night: state.night, logs: publicGameLogs().slice(0, 250), timeline:state.timeline || [], gameResult:state.gameResult||null,
         visibleTokens: state.visibleTokens || [], previousNightVisits:state.previousNightVisits || [],
@@ -2498,6 +2504,8 @@
       delete state.judgeAnnouncedId;
       delete state.visibleTokens;
       delete state.previousNightVisits;
+      state.finalThreePlayers = null;
+      rememberFinalThreePlayers();
       for(const player of state.players)for(const key of ['originalIdentity','temporaryOrientation','borrowedReaction','reserveShieldRound','disabledAbilityRound','disabledReactionRound','delayedAttacks','firstContactUsed','lastDeathAbility','lastDeathRound','pendingExposure','shatteredDefencesRound','pendingReactionDeceptions'])delete player[key];
       state.players.filter(p => roleHasSpecialId(roleOf(p), 'policeman')).forEach(ensurePolicemanIntel);
     }
@@ -3798,8 +3806,18 @@
     }
 
     // ---- Win / game end ------------------------------------------------------
+    function rememberFinalThreePlayers() {
+      const living = state.players.filter(p => !p.removed && (p.alive || p.fakeDeathReturnRound));
+      if (living.length === 3) {
+        state.finalThreePlayers = living.map(p => ({id: p.id, orientation: roleOf(p)?.orientation}));
+      } else if (living.length > 3) {
+        state.finalThreePlayers = null;
+      }
+      return living;
+    }
+
     function checkWin() {
-      const living=state.players.filter(p=>!p.removed&&(p.alive||p.fakeDeathReturnRound));
+      const living=rememberFinalThreePlayers();
       const finish=(winner,reason)=>({done:true,winner,reason});
       if(!living.length)return finish('Nobody','No players remain in the game.');
       if(state.activeTrickRound && living.length>2)return {done:false};
@@ -3824,6 +3842,16 @@
       // Resolve every final pair immediately. The circular matchups give each
       // allegiance a winning elimination from one Good, one Neutral and one Evil.
       if(living.length<=2){
+        const finalThree = state.finalThreePlayers || [];
+        // A fixed Good-versus-Neutral result cannot give both three-player
+        // setups a winning path, so preserve the allegiances before elimination.
+        const neutralOutlastedGood = living.length === 2 && good === 1 && eligibleNeutrals.length === 1 &&
+          finalThree.length === 3 && finalThree.filter(p => p.orientation === 'good').length === 2 &&
+          living.every(p => finalThree.some(previous => previous.id === p.id && previous.orientation === roleOf(p)?.orientation));
+        if (neutralOutlastedGood) {
+          const neutral = eligibleNeutrals[0];
+          return finish(roleOf(neutral).title, `${neutral.name} won the whole game by outlasting a Good player from a final three of two Good players and one Neutral.`);
+        }
         if(good>0&&evil>0)return evilVictory('The final two players are Good and Evil. Evil wins this matchup.');
         if(good>0)return finish('Good','At most two players remain and no Evil player remains. Good defeats Neutral in the final two.');
         if(eligibleNeutrals.length){
@@ -3841,10 +3869,12 @@
     }
     function removePlayerFromGame(player) {
       if (!player || player.removed || !['day','night'].includes(state.phase)) return false;
+      rememberFinalThreePlayers();
       player.removed = true;
       player.alive = false;
       player.eliminatedByVote = false;
       player.fakeDeathReturnRound = null;
+      rememberFinalThreePlayers();
       const day = state.day;
       if (day?.votes) {
         delete day.votes[player.id];

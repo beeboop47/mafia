@@ -23,7 +23,7 @@ function game() {
   vm.runInContext(fs.readFileSync(path.join(root, 'judge.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'signal-receiver.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'host-setup.js'), 'utf8'), context);
-  for (const name of ['assignRoles','dealRoles','chooseRoundPreset', 'ensurePolicemanIntel', 'canSeeDeadSpectatorRoles', 'visibleTo', 'resolveLimitedInvestigations', 'checkWin', 'trackReport']) {
+  for (const name of ['assignRoles','dealRoles','chooseRoundPreset', 'ensurePolicemanIntel', 'canSeeDeadSpectatorRoles', 'visibleTo', 'resolveLimitedInvestigations', 'rememberFinalThreePlayers', 'checkWin', 'trackReport']) {
     const start = html.indexOf(`    function ${name}(`);
     const end = html.indexOf('\n    function ', start + 1);
     vm.runInContext(html.slice(start, end), context);

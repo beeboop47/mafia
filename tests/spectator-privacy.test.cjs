@@ -13,7 +13,7 @@ test('roles stay private through death, Doctor revival window, and dawn; unlock 
   const p={id:1,alive:true};
   const state={players:[p],phase:'night',round:1,night:{}};
   const c=vm.createContext({state,isJudge:()=>false,survivePassiveAttack:()=>false,nightActionFor:()=> 'none',roleOf:()=>({orientation:'good'})});
-  vm.runInContext(extract('setPlayerAlive')+extract('canSeeDeadSpectatorRoles'),c);
+  vm.runInContext(extract('rememberFinalThreePlayers')+extract('setPlayerAlive')+extract('canSeeDeadSpectatorRoles'),c);
   c.setPlayerAlive(p,false);
   assert.equal(c.canSeeDeadSpectatorRoles(p),false);
   state.phase='day';state.round++;

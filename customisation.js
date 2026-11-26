@@ -6,7 +6,7 @@ function recognitionRoleOf(player, viewer=null) {
 }
 function privateCustomisationText(player) {
   const role=roleOf(player), parts=[];
-  if(role?.orientation==='neutral'&&normalizedWinCondition(role)!=='votedOut')parts.push('Independent victory: win the whole game by reaching the final two with an Evil player or another Neutral, or by being the last player remaining. Good defeats you in a Good-versus-Neutral final two. Role-specific victories are checked first.');
+  if(role?.orientation==='neutral'&&normalizedWinCondition(role)!=='votedOut')parts.push('Independent victory: claim the whole game if you are the last player, or reach the final two with Evil or another Neutral. If the last three were two Good and one Neutral, you also win by outlasting either Good player. Otherwise Good beats Neutral in the final two. Role-specific victories take priority.');
   if(role?.recognitionRoleId && !player.coverExposed && role.knowsDisguise!==false){
     const disguise=state.roles.find(r=>r.id===role.recognitionRoleId);
     if(disguise)parts.push(`Players who recognise you see you as ${disguise.title} (${labelOrientation(disguise.orientation)}). Investigations reveal your true identity. You do not automatically recognise their roles.`);

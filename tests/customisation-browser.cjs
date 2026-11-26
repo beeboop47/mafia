@@ -132,6 +132,23 @@ const {chromium}=require('C:/Users/gerar/.cache/codex-runtimes/codex-primary-run
       const neutralPub=onlinePublicSnapshot();renderOnlineGameOver(neutralPub);expect($('onlineWinnerTitle').textContent==='Gambler wins','online Neutral winner wrong');
       const neutralSaved=serializeAuthoritativeState();state.gameResult=null;online._winner=null;hydratePersistedState(neutralSaved);expect(onlinePublicSnapshot().winner==='Gambler','Neutral whole-game victory lost after restore');
     });
+    await page.evaluate(async()=>{
+      resetCustom();state.players=state.players.slice(0,3);state.phase='day';
+      playerOf(0).roleId='citizen';playerOf(1).roleId='detective';playerOf(2).roleId='gambler';
+      state.finalThreePlayers=null;state.gameResult=null;online._winner=null;
+      expect(checkWin().done===false,'two Good and one Neutral ended before the vote');
+      expect(!('finalThreePlayers' in onlinePublicSnapshot()),'the last three allegiances leaked during play');
+      const saved=serializeAuthoritativeState();state.finalThreePlayers=null;hydratePersistedState(saved);
+      state.day={votes:{0:1,1:0,2:0},secondBallot:false,tiedCandidates:[]};
+      await resolveOnlineDay();expect(state.gameResult.winner==='Gambler','Neutral could not win after a Good elimination');
+      const pub=onlinePublicSnapshot();renderOnlineGameOver(pub);endGame(state.gameResult);
+      expect($('onlineWinnerTitle').textContent==='Gambler wins','online final-three winner wrong');
+      expect($('winnerTitle').textContent==='Gambler wins','offline final-three winner wrong');
+      expect($('winnerText').textContent.includes('two Good players and one Neutral'),'final-three reason missing');
+      expect(privateCustomisationText(playerOf(2)).includes('outlasting either Good player'),'Neutral objective omits the new route');
+      const finished=serializeAuthoritativeState();state.gameResult=null;state.finalThreePlayers=null;online._winner=null;
+      hydratePersistedState(finished);expect(checkWin().winner==='Gambler'&&onlinePublicSnapshot().winner==='Gambler','saved final-three result changed');
+    });
     await page.evaluate(()=>{resetCustom('kill');state.phase='setup';hide('gameScreen','onlineGame');show('setupScreen');renderSetup();$('hostSetupPanel').open=true;const details=$('hostPlayerSettings').firstElementChild;details.open=true;details.querySelector('details').open=true;details.scrollIntoView();});
     for(const width of [390,1280]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`overflow at ${width}`);}
     await page.screenshot({path:path.join(require('node:os').tmpdir(),'mafia-customisation-host.png'),fullPage:true,animations:'disabled'});

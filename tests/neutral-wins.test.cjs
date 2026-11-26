@@ -14,6 +14,109 @@ function localVotes(c){
   c.endGame=result=>{c.winner=result;c.state.phase='gameover';};
 }
 
+function loadGameFunction(c,name){
+  const start=html.indexOf(`    function ${name}(`);
+  vm.runInContext(html.slice(start,html.indexOf('\n    function ',start+1)),c);
+}
+
+for(const neutral of ['framer','gambler','serial_killer','leader','persuader']){
+  for(const autoSideWinChecks of [true,false]){
+    for(const mode of ['offline','online']){
+      test(`${mode}: two Good and ${neutral} each have a winning vote with side wins ${autoSideWinChecks}`,async()=>{
+        for(const eliminated of [0,1,2]){
+          const c=game(['citizen','detective',neutral]);
+          c.state.phase='day';c.state.autoSideWinChecks=autoSideWinChecks;
+          c.state.day.votes=Object.fromEntries(c.state.players.map(p=>[p.id,p.id===eliminated?(eliminated+1)%3:eliminated]));
+          const expected=eliminated===2?'Good':c.roleOf(c.playerOf(2)).title;
+          // No earlier win check: the elimination itself must capture the trio.
+          if(mode==='offline'){localVotes(c);c.resolveDay();}else await c.resolveOnlineDay();
+          assert.equal(c.state.phase,'gameover');
+          assert.equal(c.winner.winner,expected);
+          assert.equal(c.winner.personalWinners,undefined);
+        }
+      });
+    }
+  }
+}
+
+test('night kills capture the last three before reactions settle',()=>{
+  const c=game(['citizen','detective','serial_killer']);
+  c.state.night.pendingAttacks=[{attackerId:2,targetId:0,sourceAction:'kill'}];
+  c.resolveOnlineNightBeforeReactions();
+  assert.equal(c.checkWin().winner,'Serial Killer');
+});
+
+test('larger games use the latest trio, including multiple eliminations before the next win check',()=>{
+  const c=game(['citizen','detective','gambler','mafia']);c.state.phase='day';
+  c.setPlayerAlive(c.playerOf(3),false);
+  c.setPlayerAlive(c.playerOf(0),false);
+  assert.equal(c.checkWin().winner,'Gambler');
+  const d=game(['citizen','detective','gambler','mafia']);d.state.phase='day';
+  d.setPlayerAlive(d.playerOf(0),false);
+  d.setPlayerAlive(d.playerOf(3),false);
+  assert.equal(d.checkWin().winner,'Good');
+});
+
+test('revivals refresh the trio and clear it when more than three players return',()=>{
+  const c=game(['citizen','detective','gambler','mafia']);c.state.phase='day';
+  c.setPlayerAlive(c.playerOf(3),false);c.setPlayerAlive(c.playerOf(0),false);
+  assert.equal(c.checkWin().winner,'Gambler');
+  c.setPlayerAlive(c.playerOf(3),true);
+  c.setPlayerAlive(c.playerOf(3),false);
+  assert.equal(c.checkWin().winner,'Good');
+  c.setPlayerAlive(c.playerOf(0),true);c.setPlayerAlive(c.playerOf(3),true);
+  assert.equal(c.state.finalThreePlayers,null);
+});
+
+test('true allegiance changes refresh the trio; framing does not alter it',()=>{
+  const c=game(['citizen','detective','gambler']);c.state.phase='day';c.checkWin();
+  c.playerOf(0).roleOverrides={orientation:'evil'};
+  c.setPlayerAlive(c.playerOf(0),false);
+  assert.equal(c.checkWin().winner,'Good');
+  const d=game(['citizen','detective','gambler']);d.state.phase='day';
+  d.playerOf(0).framedRoleId='mafia';d.setPlayerAlive(d.playerOf(0),false);
+  assert.equal(d.checkWin().winner,'Gambler');
+});
+
+test('host removal records the trio before the removed seat is excluded',()=>{
+  const c=game(['citizen','detective','gambler']);c.state.phase='day';
+  loadGameFunction(c,'removePlayerFromGame');
+  assert.equal(c.removePlayerFromGame(c.playerOf(0)),true);
+  assert.equal(c.checkWin().winner,'Gambler');
+});
+
+test('Jester must complete its vote-out condition even after outlasting one of two Good players',async()=>{
+  const c=game(['citizen','detective','jester']);c.state.phase='day';
+  c.setPlayerAlive(c.playerOf(0),false);
+  assert.equal(c.checkWin().winner,'Good');
+  const d=game(['citizen','detective','jester']);d.state.phase='day';
+  d.state.day.votes={0:2,1:2,2:0};await d.resolveOnlineDay();
+  assert.equal(d.winner.winner,'Jester');
+});
+
+test('final-three history persists across host restoration and older snapshots keep their default result',()=>{
+  const c=game(['citizen','detective','gambler']);c.state.phase='day';
+  c.setPlayerAlive(c.playerOf(0),false);
+  c.publicGameLogs=()=>[];loadGameFunction(c,'serializeAuthoritativeState');
+  const saved=JSON.parse(JSON.stringify(c.serializeAuthoritativeState()));
+  const restored=game();restored.restorePresetSettings=()=>{};
+  loadGameFunction(restored,'hydratePersistedState');
+  assert.equal(restored.hydratePersistedState(saved),true);
+  assert.equal(restored.checkWin().winner,'Gambler');
+  delete saved.finalThreePlayers;
+  restored.hydratePersistedState(saved);
+  assert.equal(restored.checkWin().winner,'Good');
+});
+
+test('a new deal clears history from a previous match',()=>{
+  const c=game(['citizen','gambler']);
+  c.state.finalThreePlayers=[{id:0,orientation:'good'},{id:1,orientation:'neutral'},{id:2,orientation:'good'}];
+  c.chooseRoundPreset=()=>null;c.dealRoles=()=>true;
+  c.assignRoles();
+  assert.equal(c.state.finalThreePlayers,null);
+  assert.equal(c.checkWin().winner,'Good');
+});
+
 for(const neutral of ['framer','gambler','serial_killer','leader','persuader']){
   for(const autoSideWinChecks of [true,false]){
     for(const mode of ['offline','online']){

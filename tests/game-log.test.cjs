@@ -50,7 +50,7 @@ function game(){
   c.showNightResult=text=>{c.$('nightResult').innerHTML=text;};
   c.setPrivateResult=(id,text)=>{c.state.night.onlineResults||={};c.state.night.onlineResults[id]=text;};
   for(const name of ['addLog','publicGameLogs','publicNightDeaths','publishNightLog','renderGameLog',
-    'setPlayerAlive','setNightBusy','findPendingAttacksFor','removePendingAttack','actionButton',
+    'rememberFinalThreePlayers','setPlayerAlive','setNightBusy','findPendingAttacksFor','removePendingAttack','actionButton',
     'renderReactionTurn','showPrivateReaction','applyPermanentRoleChange','finishNight',
     'finishOnlineNightOnline','finishOnlineGame','handleOnlineNightReaction',
     'serializeAuthoritativeState','hydratePersistedState','restorePresetSettings'])load(c,name);

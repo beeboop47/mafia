@@ -317,7 +317,7 @@ function mechanicsGame(roles){
   c.state.round=1;
   for(const name of ['roleOf','roleActiveNightAction','roleNightReaction','nightActionFor','nightReactionFor',
     'gamblerAbilityPool','hasReactionRoundInfo','normalizedRoleOptions','actionUsesLeft','markNightAbilityUsed',
-    'validAbilityTargets','setPlayerAlive','labelOrientation','isKillingRole','isTeamKillRole','teamKillGroupKey',
+    'validAbilityTargets','rememberFinalThreePlayers','setPlayerAlive','labelOrientation','isKillingRole','isTeamKillRole','teamKillGroupKey',
     'showNightResult','setChoiceAndContinue','recordNightAction','queueNightRoleChange','resolvePendingRoleChanges',
     'applyPermanentRoleChange','isLimitedInvestigation','limitedInvestigationChoices','recordLimitedInvestigation',
     'resolveLimitedInvestigations','limitedInvestigationResult','effectiveRoleOf','investigationSubject',
