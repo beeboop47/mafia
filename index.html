@@ -1143,6 +1143,30 @@
         <div class="advanced-body">
           <div id="hostPlayerControls">
           <p class="muted tiny">Assign a role in Manual mode to configure that player's night actions. Host-assigned nights remove the player's choice; unconfigured nights follow the usual rules. Personal challenges and recognition apply in every mode. A Seer target who is no longer alive is replaced by a random living player.</p>
+          <details class="advanced-panel">
+            <summary>Personal challenges</summary>
+            <div class="advanced-body">
+              <div class="grid2">
+                <label>Who gets a challenge
+                  <select id="challengeMode">
+                    <option value="off">Nobody</option>
+                    <option value="manual" selected>Only players with a guaranteed challenge</option>
+                    <option value="one">Exactly one player</option>
+                    <option value="all">Everyone</option>
+                  </select>
+                </label>
+                <label>Assignments when everyone gets one
+                  <select id="challengeSharing">
+                    <option value="repeat">Repeats allowed</option>
+                    <option value="same">Same challenge for everyone</option>
+                    <option value="unique">Different challenge for every player</option>
+                  </select>
+                </label>
+              </div>
+              <label>Challenge list <textarea id="challengePool" rows="5" placeholder="Enter one challenge per line"></textarea></label>
+              <p class="muted tiny">Add or remove lines to edit the list. Set a guaranteed challenge in any player's settings below. With exactly one recipient, a guarantee chooses that player. With the same challenge for everyone, a guarantee sets the shared challenge.</p>
+            </div>
+          </details>
           <div id="hostPlayerSettings"></div>
           <h4>Player recognition</h4>
           <p class="muted tiny">Recognition privately shows the other player's recognised identity, including any disguise. One-way recognition only adds knowledge for the first player. These links add to normal role visibility.</p>
@@ -1427,7 +1451,7 @@
   <script src="narrator.js?v=20261113-presets"></script>
   <script src="online-reactions.js?v=20261021-expansion"></script>
   <script src="roles.js?v=20261117-forger-verifier"></script>
-  <script src="customisation.js?v=20261126-final-three"></script>
+  <script src="customisation.js?v=20261202-challenges"></script>
   <script>
     // ---- State ---------------------------------------------------------------
     const state = {
@@ -1941,7 +1965,8 @@
     function saveConfigLocal() {
       const payload={
         roles:state.presetLibraryBackup || state.roles,
-        players:state.players.map(p=>({
+        challengeSettings: state.challengeSettings || {},
+        players:state.players.map(({assignedChallenge, ...p})=>({
           ...p,roleId:state.presetSeatRoles ? state.presetSeatRoles[p.uid || p.id] ?? null : p.roleId,
           alive:true,used:{},escaped:false,eliminatedByVote:false,framedRoleId:null,haterTargetId:null,policemanIntel:null,silenced:false,
         })),
@@ -1958,6 +1983,7 @@
         const saved=JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY)||'null');
         if(!saved)throw new Error();
         state.roles=Array.isArray(saved.roles)?saved.roles:structuredClone(DEFAULT_ROLES);
+        state.challengeSettings = saved.challengeSettings || {};
         if(Array.isArray(saved.players)&&saved.players.length)state.players=saved.players;
         state.mode=saved.mode||'random';
         state.requireEvil=!!saved.requireEvil;
@@ -2368,6 +2394,7 @@
       state.roles = Array.isArray(parsed.roles) ? parsed.roles : state.roles;
       state.players = Array.isArray(parsed.players) ? parsed.players : state.players;
       state.finalThreePlayers = Array.isArray(parsed.finalThreePlayers) ? parsed.finalThreePlayers : null;
+      state.challengeSettings = parsed.challengeSettings || {};
       rememberFinalThreePlayers();
       state.mode = parsed.mode || state.mode;
       state.phase = parsed.phase || 'setup';
@@ -2406,6 +2433,7 @@
       return JSON.parse(JSON.stringify({
         roles: state.roles, players: state.players, mode: state.mode, phase: state.phase,
         finalThreePlayers: state.finalThreePlayers || null,
+        challengeSettings: state.challengeSettings || {},
         handoffIndex: state.handoffIndex, handoffRevealed: state.handoffRevealed, round: state.round,
         day: state.day, night: state.night, logs: publicGameLogs().slice(0, 250), timeline:state.timeline || [], gameResult:state.gameResult||null,
         visibleTokens: state.visibleTokens || [], previousNightVisits:state.previousNightVisits || [],
@@ -5705,7 +5733,14 @@
     $('onlineBackToLobbyBtn').addEventListener('click', async () => {
       if (!online.isHost) {hide('onlineGame'); show('onlineLobby'); return;}
       online._winner=null; state.phase='setup'; hide('onlineGame','onlineGameOver'); show('onlineLobby','setupScreen');
-      state.players=publicOnlinePlayers().sort((a,b)=>a.seatId-b.seatId).map(p=>{const next=createPlayer(p.seatId,p.name); next.uid=p.uid||null; return next;});
+      const challenges = new Map(state.players.map(p => [p.uid, hostSettings(p).challenge]));
+      state.players = publicOnlinePlayers().sort((a,b) => a.seatId - b.seatId).map(p => {
+        const next = createPlayer(p.seatId, p.name);
+        next.uid = p.uid || null;
+        const challenge = challenges.get(p.uid);
+        if (challenge) next.hostSetup = {challenge};
+        return next;
+      });
       state.logs=[]; state.day={secondBallot:false,votes:{},tiedCandidates:[]}; state.night={}; renderSetup();
       await publishOnlineLobby();
     });

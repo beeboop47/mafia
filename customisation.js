@@ -12,7 +12,8 @@ function privateCustomisationText(player) {
     if(disguise)parts.push(`Players who recognise you see you as ${disguise.title} (${labelOrientation(disguise.orientation)}). Investigations reveal your true identity. You do not automatically recognise their roles.`);
   }
   if(player.coverExposed)parts.push('Your recognition disguise has been exposed.');
-  if(hostSettings(player).challenge?.trim())parts.push(`Your personal challenge — all game: ${hostSettings(player).challenge.trim()}`);
+  const challenge = player.assignedChallenge ?? hostSettings(player).challenge?.trim();
+  if (challenge) parts.push(`Your personal challenge — all game: ${challenge}`);
   if(state.phase==='night' && hostAbilityAssignment(player) && (isPassiveAbility(nightActionFor(player))||state.narratorMode))parts.push(hostAssignmentDescription(player));
   const rolled=hostSettings(player).gamblerSchedule?.[state.round];
   if(state.phase==='night' && roleActiveNightAction(role)==='gambler' && rolled)parts.push(`Tonight's assigned Gambler ability: ${NIGHT_ACTIONS[rolled]?.label||rolled}.`);
@@ -86,7 +87,7 @@ function renderExpandedHostSetup(){
   [...$('hostPlayerSettings').children].forEach((details,index)=>{
     const player=state.players[index];if(!player)return;
     const config=player.hostSetup ||= {}, body=details.querySelector('.advanced-body');
-    const label=document.createElement('label');label.textContent='Personal challenge (private, lasts the whole game)';
+    const label=document.createElement('label');label.textContent='Guaranteed personal challenge (optional)';
     const challenge=document.createElement('textarea');challenge.maxLength=500;challenge.placeholder='For example: speak in a subtle Icelandic accent';challenge.value=config.challenge||'';challenge.oninput=()=>{config.challenge=challenge.value;};label.appendChild(challenge);body.appendChild(label);
     if((state.presetSource && state.presetSource!=='custom')||state.mode!=='manual'||!roleOf(player))return;
     const baseAction=roleActiveNightAction(roleOf(player));
@@ -189,6 +190,56 @@ function removeLegacyHunt(){
   for(const field of ['startAbilities','gamblerActions'])for(const [id,action]of Object.entries(n[field]||{}))if(action===retiredAction)n[field][id]='none';
   for(const field of ['extraActions','round1Actions'])for(const [id,choice]of Object.entries(n[field]||{}))if(choice.action===retiredAction){if(field==='extraActions')delete n[field][id];else n[field][id]={action:'none'};}
 }
+function planChallenges(players, settings = {}) {
+  const { mode = 'manual', sharing = 'repeat', pool = '' } = settings || {};
+  const fixed = players.map(player => hostSettings(player).challenge?.trim() || '');
+  const assignments = fixed.map(() => '');
+  if (mode === 'off') return assignments;
+  if (mode === 'manual') return fixed;
+  const list = [...new Set(String(pool).split(/\r?\n/).map(line => line.slice(0, 500).trim()).filter(Boolean))];
+
+  const pinned = fixed.flatMap((challenge, index) => challenge ? [index] : []);
+  if (mode === 'one' && pinned.length > 1) throw new Error('Clear guaranteed challenges until at most one player has one.');
+  const recipients = mode === 'one'
+    ? [pinned[0] ?? randomChoice(players.map((_, index) => index))]
+    : players.map((_, index) => index);
+  if (mode === 'all' && sharing === 'same') {
+    const guarantees = [...new Set(pinned.map(index => fixed[index]))];
+    if (guarantees.length > 1) throw new Error('The same challenge requires matching guarantees.');
+    const challenge = guarantees[0] || randomChoice(list);
+    if (!challenge) throw new Error('Add a challenge to the list or guarantee one for a player.');
+    recipients.forEach(index => { assignments[index] = challenge; });
+    return assignments;
+  }
+
+  const guaranteed = new Set(pinned.map(index => fixed[index]));
+  const distinct = mode === 'all' && sharing === 'unique';
+  if (distinct && guaranteed.size !== pinned.length) throw new Error('Different challenges require different guarantees.');
+  const available = distinct ? shuffle(list.filter(challenge => !guaranteed.has(challenge))) : list;
+  for (const index of recipients) {
+    const challenge = fixed[index] || (distinct ? available.pop() : randomChoice(available));
+    if (!challenge) throw new Error('Add more challenges to the list to fill all remaining assignments.');
+    assignments[index] = challenge;
+  }
+  return assignments;
+}
+
+function renderChallengeSettings() {
+  const settings = state.challengeSettings ||= {};
+  const mode = $('challengeMode');
+  const sharing = $('challengeSharing');
+  const pool = $('challengePool');
+  mode.value = settings.mode || 'manual';
+  sharing.value = settings.sharing || 'repeat';
+  pool.value = settings.pool || '';
+  const update = () => {
+    Object.assign(settings, {mode: mode.value, sharing: sharing.value, pool: pool.value});
+    sharing.disabled = mode.value !== 'all';
+  };
+  mode.onchange = sharing.onchange = pool.oninput = update;
+  sharing.disabled = mode.value !== 'all';
+}
+
 function installCustomisation(){
   const originalSetup=renderSetup;renderSetup=function(...args){removeLegacyHunt();return originalSetup(...args);};
   const originalHydrate=hydratePersistedState;hydratePersistedState=function(snapshot){const result=originalHydrate(snapshot);if(result)removeLegacyHunt();return result;};
@@ -196,7 +247,7 @@ function installCustomisation(){
   renderHostSetup=function(){
     const key=d=>(d.parentElement.closest('details')?.querySelector('summary')?.textContent||'')+'/'+d.querySelector('summary')?.textContent;
     const open=new Set([...$('hostPlayerSettings').querySelectorAll('details[open]')].map(key));
-    originalHostSetup();renderExpandedHostSetup();
+    originalHostSetup();renderChallengeSettings();renderExpandedHostSetup();
     $('hostPlayerSettings').querySelectorAll('details').forEach(d=>{if(open.has(key(d)))d.open=true;});
   };
   const originalIntel=specialRoleIntelHtml;
@@ -262,7 +313,28 @@ function installCustomisation(){
   };
   const originalRenderOnline=renderOnlinePrivate;
   renderOnlinePrivate=function(...args){originalRenderOnline(...args);const text=online.private?.customisationText;if(text){const el=document.createElement('div');el.className='intel-card personal-challenge';el.style.whiteSpace='pre-wrap';el.textContent=text;$('onlineRoleBox').appendChild(el);}};
-  const originalAssign=assignRoles;assignRoles=function(...args){removeLegacyHunt();const result=originalAssign(...args);if(result!==false){delete state.gameResult;state.timeline=[];if(state.activePreset)state.timeline.push({round:1,phase:"handoff",playerIds:[],text:`Preset: ${state.activePreset.name}.`});state.players.forEach(p=>{const r=roleOf(p);state.timeline.push({round:1,phase:'handoff',playerIds:[p.id],text:`${p.name} was assigned ${r?.title||'Unknown'} (${labelOrientation(r?.orientation)}).`});});}return result;};
+  const originalAssign = assignRoles;
+  assignRoles = function(...args) {
+    let challenges;
+    try {
+      challenges = planChallenges(state.players, state.challengeSettings);
+    } catch (error) {
+      alert(error.message);
+      return false;
+    }
+    removeLegacyHunt();
+    const result = originalAssign(...args);
+    if (result === false) return false;
+    delete state.gameResult;
+    state.timeline = [];
+    if (state.activePreset) state.timeline.push({round:1,phase:'handoff',playerIds:[],text:`Preset: ${state.activePreset.name}.`});
+    state.players.forEach((player, index) => {
+      player.assignedChallenge = challenges[index];
+      const role = roleOf(player);
+      state.timeline.push({round:1,phase:'handoff',playerIds:[player.id],text:`${player.name} was assigned ${role?.title || 'Unknown'} (${labelOrientation(role?.orientation)}).`});
+    });
+    return result;
+  };
   const originalRecord=recordNightAction;recordNightAction=function(actor,action,targetId=null,extra={}){originalRecord(actor,action,targetId,extra);if(!actor)return;const ids=extra.targetIds||[targetId].filter(id=>id!=null);const choice=extra.framedRoleId||extra.newRoleId;recordTimelineEvent(`${actor.name} selected ${NIGHT_ACTIONS[action]?.label||action}${ids.length?' → '+ids.map(id=>playerOf(id)?.name||'departed player').join(', '):''}${choice?' as '+(state.roles.find(r=>r.id===choice)?.title||choice):''}.`,[actor.id,...ids]);};
   const originalNotice=extraNotice;extraNotice=function(id,message){originalNotice(id,message);recordTimelinePrivate(id,message);};
   const originalPrivate=setPrivateResult;setPrivateResult=function(id,message){message=assignedResultText(playerOf(id),message);originalPrivate(id,message);recordTimelinePrivate(id,message);};

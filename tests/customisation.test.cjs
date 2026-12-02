@@ -10,6 +10,21 @@ function game(action='none',reaction='none'){
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','customisation.js'),'utf8'),c);
   return c;
 }
+test('challenge draws honour guarantees, sharing rules and the off switch', () => {
+  const c = game();
+  const players = [{}, {hostSetup: {challenge: 'Guaranteed'}}, {}];
+  const draw = settings => Array.from(c.planChallenges(players, settings));
+  assert.deepEqual(draw({mode: 'off'}), ['', '', '']);
+  assert.deepEqual(draw({mode: 'one'}), ['', 'Guaranteed', '']);
+  assert.deepEqual(draw({mode: 'all', sharing: 'same'}), Array(3).fill('Guaranteed'));
+  assert.deepEqual(draw({mode: 'all', sharing: 'unique', pool: 'A\nA\nB'}).sort(), ['A', 'B', 'Guaranteed']);
+  assert.throws(() => draw({mode: 'all', sharing: 'unique', pool: 'A\nA'}), /Add more/);
+  assert.deepEqual(draw({mode: 'all', pool: 'A'}), ['A', 'Guaranteed', 'A']);
+  assert.equal(draw({mode: 'one', pool: 'A'}).filter(Boolean).length, 1);
+  assert.doesNotMatch(c.privateCustomisationText({...players[1], assignedChallenge: ''}), /Guaranteed/);
+  assert.match(c.privateCustomisationText({...players[1], assignedChallenge: 'Drawn'}), /Your personal challenge — all game: Drawn/);
+});
+
 test('Bestow selects a useful gift, respects its role pool, and cannot pass itself',()=>{
   const c=game('bestowAbility'),p=c.playerOf(0);
   c.roleOf(p).bestowPool=['protect','bestowAbility'];
